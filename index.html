@@ -485,10 +485,10 @@ h1,h2,h3,.display{font:var(--title);line-height:1.04;letter-spacing:-.02em}
 .pulseKey.flying svg{opacity:.41}
 .pulseKey.rest{filter:saturate(.67)}
 .pulseKey.warn{box-shadow:0 0 0 .6cqw #fff,0 0 12px 4px #75dffa}
-.raid .pulseKey.counter{background:#ffdf4d;z-index:5;animation:shockReady .33s ease-out infinite alternate;box-shadow:0 3px 0 #311a17,0 0 0 .58cqw #ffeb73,0 0 30px 5px #ffd138ab}
+.raid .pulseKey.counter{width:calc(20.64*var(--u));background:#ffdf4d;z-index:5;animation:shockReady .33s ease-out infinite alternate;box-shadow:0 3px 0 #311a17,0 0 0 .58cqw #ffeb73,0 0 30px 5px #ffd138ab}
 .pulseKey.counter i{border-color:#ae400d;background:radial-gradient(ellipse at top,#fff994,#ffb500 50%,#ff601e);box-shadow:inset 0 -4px 0 #b44519,inset 0 2px 0 #fff8ac}
 .pulseKey.counter svg{filter:drop-shadow(0 2px 0 #cb4e0b)}
-.pulseKey.counter b{background:#451e22;color:#ffe454}
+.pulseKey.counter b{background:#451e22;color:#ffe454;padding-inline:.235em;letter-spacing:-.036em}
 @keyframes shockReady{from{scale:1}to{scale:1.079;filter:brightness(1.14)}}
 #hint{bottom:calc(var(--bottom) + 22.8*var(--u))}
 #hint.counter{background:#ffdf4b;color:#2d1f42;text-shadow:none;border-color:#703712;animation:popIn .125s var(--back)}
@@ -1308,7 +1308,8 @@ function detach(s,e,p,attacker=null){
   g.height=p.y*e.scale;g.rot=e.angle;
   if(e.kind==='mag'||p.kind==='mag')scatter(s,pos,r,10);
   else scatter(s,pos,r,4);
-  e.stun=s.t+(e.boss?.53:1.04);e.wind=null;e.next=e.stun+.68;
+  // Отключаем как подготовку удара, так и уже начавшийся таран.
+  e.stun=s.t+(e.boss?.53:1.04);e.wind=e.dash=null;e.next=e.stun+.68;
   if(s.perks[1]&&!attacker)healBy(s,4,'buddy');
   if(!attacker&&s.hero.burstAt>s.t&&combo(s.hero.active)?.id==='thunder'){
     s.hero.burstAt=Math.max(s.t,s.hero.burstAt-CFG.FLUX);logEvent(s,'flux',{kind:p.kind});
@@ -1323,7 +1324,7 @@ function detach(s,e,p,attacker=null){
   logEvent(s,'detach',{id:e.id,i:p.i,x:pos.x,z:pos.z,kind:p.kind,drop:g.id,boss:e.boss});
 }
 function wreck(s,e){
-  e.body=0;e.dead=true;e.deadAt=s.t;e.wind=null;s.defeated++;
+  e.body=0;e.dead=true;e.deadAt=s.t;e.wind=e.dash=null;s.defeated++;
   const site=s.rooms[e.room];
   scatter(s,e,site,e.boss?19:5);
   if(e.boss){
@@ -2331,7 +2332,8 @@ const Rig=(()=>{
       }
       body.rotation.x+=lean;
       body.rotation.z+=.164*sin(turn*flight);
-      helmet.rotation.x-=.427*lean;
+      // Когда Рыжик летит к игроку, он поднимает визор и смотрит вперёд.
+      helmet.rotation.x-=.427*lean+.595*dive*Math.max(0,cos(bearing));
       scarf.rotation.x+=.918*spread;
       turner.scale.set(1+.085*hurt+.096*landing,.999-.091*hurt+.064*pop-.146*landing,1+.067*hurt+.074*landing);
       paint.uniforms.flash.value=u.flash||0;
@@ -3582,8 +3584,12 @@ const Effects=(()=>{
       switch(e.type){
         case 'flux':shout('−1,1 с',h,sky,17,3.35);break;
         case 'takeoff':
-          spark({...p,y:.15},19,[sky,'#fff5ce','#eaffff'],'smoke',.86);
-          add('burst',.32,{x:p.x,z:p.z,r:2.68,y:.25,col:sky});view.kick(.126,.026);break;
+          // Брызги расходятся от двух сопел по бокам от оси полёта.
+          for(const d of [-1,1]){
+            const jet={x:p.x+d*cos(e.angle)*1.48,z:p.z-d*sin(e.angle)*1.48,y:.14};
+            spark(jet,10,[sky,'#d7fafd','#eaffff'],'spray',.92);
+          }
+          add('burst',.32,{x:p.x,z:p.z,r:2.68,y:.25,col:sky,launch:true});view.kick(.126,.026);break;
         case 'land':
           spark({...p,y:.17},23,['#a7f9ff','#fffde3','#4cefff'],'star',1.25);
           add('burst',.41,{x:p.x,z:p.z,r:e.magnet?4.75:3.26,y:.17,col:sky});view.kick(.304,.049);break;
@@ -3722,6 +3728,7 @@ const Effects=(()=>{
     }
     function flight(h){
       const f=h.flight,u=sat((s.t-f.beg)/CFG.FLIGHT),lift=sin(u*PI),dx=sin(f.dir),dz=cos(f.dir);
+      const head=view.nodeScreen(view.hero.helmet);
       const pointOn=(v,side)=>{
         const k=sat(v),p=airPoint(f.from,f.to,k),spread=sat(k*8)*sat((1-k)*9);
         return project(p.x+side*dz*1.448*spread-dx*1.13,p.z-side*dx*1.448*spread-dz*1.13,p.y+.799);
@@ -3744,7 +3751,9 @@ const Effects=(()=>{
         for(let j=16;j>0;j--){
           const k=j/16,v=u-.289*k,p=pointOn(v,side),q=pointOn(v+.018,side);
           if(v<0)continue;
-          g.globalAlpha=(1-k)*sat(2*lift);
+          // При движении к камере проекция шлейфа может проходить через визор.
+          const clear=sat((Math.hypot(p.x-head.x,p.y-head.y)/view.px-.92)*2.68);
+          g.globalAlpha=(1-k)*sat(2*lift)*clear;
           path([[p.x,p.y],[q.x,q.y]],'#00acff',6+(1-k)*10);
           path([[p.x,p.y],[q.x,q.y]],'#77faff',2+(1-k)*4);
         }
@@ -3928,6 +3937,7 @@ const Effects=(()=>{
     }
     function drawBits(){
       let out=0;
+      const head=s.hero.flight?view.nodeScreen(view.hero.helmet):null;
       for(const b of bits){
         const age=t-b.start,k=age/b.life;if(k>=1)continue;
         bits[out++]=b;
@@ -3938,6 +3948,10 @@ const Effects=(()=>{
         if(b.style==='spark'){
           const q=project(b.x+b.vx*(ageD-.022),b.z+b.vz*(ageD-.022),y-.026*(b.vy-23*age));
           path([[p.x,p.y],[q.x,q.y]],b.c,2.48*sz*(1-k));disk(p,1.53*sz,paper);
+        }else if(b.style==='spray'){
+          const clear=head?sat((Math.hypot(p.x-head.x,p.y-head.y)/view.px-.91)*1.72):1;
+          disk(p,sz*(5+6*k),b.c,.74*(1-k)*clear);
+          disk(p,sz*2.7,paper,.9*clear);
         }else if(f){
           const sm=b.style==='smoke';
           disk(p,sz*(sm?13:5)*(.62+1.24*k),b.c,(1-k)*(sm?.56:.71));
@@ -4024,7 +4038,7 @@ const Effects=(()=>{
           case 'burst':case 'boom':{
             const p=at(a,a.y),radius=view.px*a.r*ease(k);
             g.globalCompositeOperation='lighter';
-            flare(p,(1-k)*view.px*a.r,a.col,.95);
+            flare(p,(1-k)*view.px*a.r,a.col,a.launch?.42:.95);
             if(a.kind==='boom'){
               glint(p,57*(1-k),paper,k*.23);disk(p,32*(1-k),sun,.61);
             }
@@ -4469,7 +4483,7 @@ const UI=(()=>{
       button('help','setting',svg('info')+'<b>Как играть</b>'+arrow)+
       button('showdev','setting',svg('wrench')+'<b>Для тестирования</b>'+arrow)+
       (!ingame&&legacy&&!p.raids&&!p.imported&&p.level===1?button('inherit','setting',svg('home')+'<b>Перенести гараж из 1.0</b>'+arrow):'')+
-      (ingame?'':cheats(p))+'<div class="ver">НА ЗАПЧАСТИ!  ·  2.0</div>');
+      (ingame?'':cheats(p))+'<div class="ver">НА ЗАПЧАСТИ!  ·  2.0.1</div>');
   }
   function how(){
     const rules=[
