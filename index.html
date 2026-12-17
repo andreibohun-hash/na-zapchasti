@@ -466,6 +466,17 @@ h1,h2,h3,.display{font:var(--title);line-height:1.04;letter-spacing:-.02em}
 .testScore>svg,.trialScore .flex>svg,.combat .loot>svg,.extract>svg{width:1.35em;height:1.35em;color:var(--gold)}
 .testScore strong{font:900 calc(7*var(--u))/1 Exo,sans-serif}
 
+.testScore .change{font:900 calc(4.1*var(--u))/1 Exo,sans-serif;color:var(--frost);padding:calc(1.34*var(--u)) calc(1.9*var(--u));background:#0b223d;border-radius:calc(2.4*var(--u))}
+.testScore .change.plus{color:var(--mint)}
+.testScore .change.minus{color:#ff9799}
+.trialPrev{display:flex;align-items:center;justify-content:space-between;gap:1cqw;width:100%;margin-top:calc(3.2*var(--u));padding:calc(1.6*var(--u)) calc(2.6*var(--u));background:#06192d96;border:1px solid #6aa9cf9c;border-radius:calc(3*var(--u));font:850 calc(3.68*var(--u))/1.1 Nunito,sans-serif;color:var(--frost)}
+.trialPrev small{display:block;color:#9ebedc;font-size:.81em;margin-top:.18em}
+.trialPrev i{display:flex;align-items:center;justify-content:center;flex:1}
+.trialPrev img{width:calc(9.3*var(--u));height:calc(9.3*var(--u));object-fit:contain}
+.trialPrev b{color:#fff;font:900 calc(4.12*var(--u))/1 Exo,sans-serif}
+.trialPrev svg{width:1.28em;height:1.28em;margin-left:.5em;color:var(--mint)}
+.trialScore .flex>svg.life{color:#ff6470}
+
 #frame.raid #hud{background:linear-gradient(180deg,#0c204576 0%,transparent 16%)}
 #frame.raid #belt{background:linear-gradient(0deg,#07183380,transparent 17%)}
 #hud{--combat:calc(var(--top) + var(--u)*12.6)}
@@ -627,7 +638,9 @@ h1,h2,h3,.display{font:var(--title);line-height:1.04;letter-spacing:-.02em}
 // «На запчасти!» Единый детерминированный мир. Метры, секунды, абсолютные сроки.
 const CFG = Object.freeze({
   PRACTICE:30,         // тир не расходует детали и не выдаёт добычу
-  WAVE:4.7,            // подкрепление в тире
+  FIRST_WAVE:4.7,      // первая высадка в тире после стартовой группы
+  WAVE:3.34,           // интервал между следующими группами
+  RANGE_CAP:4,         // одновременно на одном острове, включая парашюты
   STEP:1/120,          // физический шаг
   GUARD:42,            // максимум подшагов за один кадр. Остаток вне физики не сдвигает сроки
   VIEW:16.8,           // ширина игровой камеры в метрах
@@ -1291,7 +1304,7 @@ function practiceState(p,kit=p,log=false){
   const level={n:5,zone:0,name:'Тир',map:['0^'],quota:1,time:CFG.PRACTICE,ops:[],prizes:[]};
   const copy={...p,arm:kit.arm,board:kit.board,fails:{}};
   const s=emptyState(level,copy,kit.slots,log);
-  s.practice={damage:0,wave:0,at:CFG.WAVE};
+  s.practice={damage:0,wave:0,at:CFG.FIRST_WAVE};
   s.rival={id:++s.uid,live:false,departed:true,weapon:'mag',drop:[],x:0,z:0};
   for(const [room,x,z,kind] of [[0,0,-1.81,'mag'],[0,-3.12,-4.76,'jet'],[0,2.1,-4.79,'guard'],[1,-4.6,-1.65,'arc']]){
     const r=s.rooms[room],e=spawnEnemy(s,r,kind,-1);
@@ -1300,11 +1313,15 @@ function practiceState(p,kit=p,log=false){
   }
   return s;
 }
+// Сначала одиночная мишень, затем две пары. Сильное оружие успевает
+// разобрать первую группу раньше сигнала. В таком случае ждать не нужно.
+const SQUADS=[['drill'],['arc','mag'],['guard','heal'],['jet'],['mag','arc'],['heal','guard']];
 function tickPractice(s){
   const j=s.practice,r=nearestRoom(s,s.hero);
   const count=s.enemies.filter(e=>!e.dead&&e.room===r.id).length+s.landings.filter(d=>d.unit.room===r.id).length;
-  if(count>=5||count>0&&s.t<j.at||s.t+CFG.DESCENT>=s.level.time||s.hero.flight)return;
-  dispatch(s,r,['drill','arc','guard','jet','mag','heal'][j.wave++%6],'practice',false);
+  if(count>=CFG.RANGE_CAP||count>0&&s.t<j.at||s.t+CFG.DESCENT>=s.level.time||s.hero.flight)return;
+  const squad=SQUADS[j.wave++%SQUADS.length];
+  for(const kind of squad.slice(0,CFG.RANGE_CAP-count))dispatch(s,r,kind,'practice',false);
   j.at=s.t+CFG.WAVE;
 }
 function createState(num=1,p=fresh(),bag=p.slots,log=false){
@@ -5544,6 +5561,7 @@ const UI=(()=>{
     return button(act,'setting '+(on?'on':''),svg(sym)+'<b>'+name+'</b><i class="switch"></i>',name,'role="switch" aria-checked="'+!!on+'"');
   }
   function cheats(p){
+    if(frame.dataset.guest)return `<div class="flex cheats">${button('personal','cheat',svg('home')+' В свою игру')}</div>`;
     return `<div class="flex cheats">${button('unlock','cheat'+(p.unlockAll?' on':''),p.unlockAll?'Вернуть замки':'Открыть все уровни')+button('reset','bare','Сбросить прогресс')}</div>`;
   }
   function settings(p,ingame=false,legacy=false){
@@ -5552,7 +5570,7 @@ const UI=(()=>{
       button('help','setting',svg('info')+'<b>Как играть</b>'+arrow)+
       button('showdev','setting',svg('wrench')+'<b>Для тестирования</b>'+arrow)+
       (!ingame&&legacy&&!p.raids&&!p.imported&&p.level===1?button('inherit','setting',svg('home')+'<b>Перенести гараж из 1.0</b>'+arrow):'')+
-      (ingame?'':cheats(p))+'<div class="ver">НА ЗАПЧАСТИ!  ·  3.0</div>');
+      (ingame?'':cheats(p))+'<div class="ver">НА ЗАПЧАСТИ!  ·  3.0.1</div>');
   }
   function how(){
     const rules=[
@@ -5666,19 +5684,24 @@ const UI=(()=>{
       <div class="tryGroup"><b>${svg('wrench')} ${name||'Детали'}</b>${row(MODULES,'slots')}</div>
       <div class="actions">${button('range','big',svg('play')+' 30 с · без потерь')}</div>`,'trySheet');
   }
-  function score(s){
+  function score(s,prev){
     const pause=s.result==='go',k=s.hero;
     const items=[k.arm,k.board,...k.active].filter(Boolean).map(id=>art(id)).join('');
-    dialog('Тир  ·  '+fmtTime(s.t),`<div class="kitNow testKit">${items}</div>
-      <div class="testScore">${svg('target')} <strong>${s.practice.damage}</strong> урона</div>
-      <div class="flex">${svg('wrench')} ${s.detached} ${svg('pulse')} ${s.counters}</div>
+    const diff=s.practice.damage-(prev?.damage||0);
+    const previous=prev?button('previous','trialPrev',
+      `<span>Было <small>${fmtTime(prev.seconds)}</small></span><i>${[prev.arm,prev.board,...prev.slots].filter(Boolean).map(id=>art(id)).join('')}</i><b>${prev.damage}</b>${svg('replay')}`,
+      'Попробовать прошлую сборку · '+prev.damage+' урона'):'';
+    const delta=prev?`<span class="change ${diff>0?'plus':diff<0?'minus':''}">${diff>0?'+':''}${diff}</span>`:'';
+    dialog((k.hp?'Тир':'Разбит')+'  ·  '+fmtTime(s.t),`<div class="kitNow testKit">${items}</div>
+      <div class="testScore">${svg('target')} <strong>${s.practice.damage}</strong> урона ${delta}</div>
+      <div class="flex">${svg('heart','life')} ${Math.ceil(k.hp)} ${svg('wrench')} ${s.detached} ${svg('pulse')} ${s.counters}</div>${previous}
       <div class="actions">${button('tune','smallBtn',svg('kits')+' Сборка')}${button(pause?'close':'retry','big',pause?'Дальше '+svg('play'):'Ещё раз '+svg('replay'))}</div>
       <div class="flex">${button('leave','cheat',svg('home')+' В гараж')}</div>`,'trialScore');
   }
   function garage(p,tab,n,highlight=''){
     const l=contract(p,n),showGear=tab==='weapons'||tab==='boards';
     blank('garage');
-    hud.innerHTML=`<div class="topRow">${sq('title','home','На главный экран')}${cashbar(p)}${sq('settings','settings','Настройки')}</div>
+    hud.innerHTML=`<div class="topRow">${frame.dataset.guest?sq('personal','home','В свою игру'):sq('title','home','На главный экран')}${cashbar(p)}${sq('settings','settings','Настройки')}</div>
       <div class="snapSlots">${[0,1].map((i)=>{
         const id=p.slots[i];
         return button(id?'part-'+id:'slots','snapSlot '+(id?'fitted tier'+p.tiers[id]:''),id?art(id)+(p.tiers[id]>1?'<b>'+medal(p.tiers[id])+'</b>':''):svg('plus'),id?kindName(id):'Пустое крепление');
@@ -5695,7 +5718,7 @@ const UI=(()=>{
     belt.innerHTML=`<div class="bench"><div class="tabs">${tabs}</div><div class="shopBody">${content}</div><small class="benchNote">${note}</small>
       <div class="launchRow">
         ${button('map','mapBtn',svg('map')+'<span>Карта</span>','Карта рейдов')}
-        ${button('launch','big launch',`<span><small>${l.elite?'ШТОРМ ×2 · ':'ВЫЛАЗКА '}${two(n)} / ${LEVELS.length}</small>${l.name}</span>${svg('double')}`,'Начать рейд '+n)}
+        ${button('launch','big launch',`<span><small>${frame.dataset.guest?'ПРОБА · ':l.elite?'ШТОРМ ×2 · ':'ВЫЛАЗКА '}${two(n)} / ${LEVELS.length}</small>${l.name}</span>${svg('double')}`,'Начать рейд '+n)}
       </div></div>`;
   }
   function jobLine(level,done=false,act=''){
@@ -5751,7 +5774,7 @@ const UI=(()=>{
     const reward=rec.tool?button('reward-'+rec.tool,'newTool',art(rec.tool)+kindName(rec.tool)+arrow,'Посмотреть награду'):
       l.job&&rec.win&&!rec.job?button('where-'+l.n,'newTool missed',star+jobName(l.n)+arrow+art(l.job.loot),'К бонусу'):'';
     front.innerHTML=`<div class="report">
-      <div class="summary"><div class="overline">ВЫЛАЗКА ${two(l.n)} · ${fmtTime(rec.seconds)}</div><h1>${title}</h1><p>${reason}</p>${stats?'<small class="runStats">'+stats+'</small>':''}</div>
+      <div class="summary"><div class="overline">${frame.dataset.guest?'ПРОБА':'ВЫЛАЗКА'} ${two(l.n)} · ${fmtTime(rec.seconds)}</div><h1>${title}</h1><p>${reason}</p>${stats?'<small class="runStats">'+stats+'</small>':''}</div>
       <div class="trophy"><div class="rays"></div>${rec.safe?'<i class="shine"></i>':''}</div>
       ${rec.win?`<div class="medals">${stars}</div>`:''}
       <div class="payout console"><div class="prizes">${amount('gear',rec.gear+rec.bonus)}${amount('chip',rec.chips)}</div>
@@ -5778,7 +5801,7 @@ const UI=(()=>{
       ${radar&&(stash||loose)?'<div class="lootList">'+stash+loose+'</div>':''}
       ${recovered||cancel?'<div class="flex">'+recovered+cancel+'</div>':''}
       <div class="actions">${sq('settings','settings','Настройки')}${button('close','big','Продолжить '+svg('play'))}</div>
-      <div class="flex">${button('help','cheat',svg('info')+'Как играть')}${button('abandon','bare','Прервать рейд')}</div>`,'pausing');
+      <div class="flex">${button('help','cheat',svg('info')+'Как играть')}${frame.dataset.guest?button('personal','bare',svg('home')+' В свою игру'):button('abandon','bare','Прервать рейд')}</div>`,'pausing');
   }
   function bag(s){
     const h=s.hero,secure=pocketPart(s),pair=combo(h.active);
@@ -5811,14 +5834,23 @@ const UI=(()=>{
   const frame=$('#frame'),game=$('#game'),world=$('#world'),fxCanvas=$('#fx'),overlay=$('#overlay');
   const media=matchMedia('(prefers-reduced-motion: reduce)');
   const storageOk=()=>{try{localStorage.setItem(CFG.SAVE,JSON.stringify(pocketSave(profile,s)));return true;}catch{return false;}};
-  let profile;
-  try{profile=loadProfile(JSON.parse(localStorage.getItem(CFG.SAVE)));}catch{profile=fresh();}
-  let prior;
-  try{const a=JSON.parse(localStorage.getItem(CFG.OLD_SAVE));if(a?.version===1&&a.raids)prior=a;}catch{}
+  // Ссылка на пятую вылазку всегда открывает отдельный временный гараж.
+  const guest=new URLSearchParams(location.search).get('demo')==='5';
+  let profile,prior;
+  if(guest){
+    frame.dataset.guest='1';
+    profile=loadProfile({version:2,level:5,raids:4,gear:111,stars:{1:2,2:2,3:1,4:2},cores:[0],
+      stock:{mag:2,jet:1,guard:2},ever:['mag','jet','guard'],slots:['jet','guard'],
+      up:{power:2,hp:1,range:1},arm:'scatter',board:'leech'});
+  }else{
+    try{profile=loadProfile(JSON.parse(localStorage.getItem(CFG.SAVE)));}catch{profile=fresh();}
+    try{const a=JSON.parse(localStorage.getItem(CFG.OLD_SAVE));if(a?.version===1&&a.raids)prior=a;}catch{}
+  }
   const dev={speed:1,open:false,god:false,bot:false,manual:false};
   const stick={id:null,ox:0,oy:0,dx:0,dz:0,drag:false,last:0},keys=new Set();
   let view,fx,s,ready=false,screen='loading',modal='',history=[],tab='parts',mapOrigin='title',selected=profile.level,rec=null;
-  let demo=null,highlight='';
+  // В памяти вкладки остаются только две последние попытки. В сейв они не попадают.
+  let demo=null,highlight='',trials=[];
   let lastPaint=-1,epoch=0,base=0,t=0,simBase=0,startTime=null,resultAt=Infinity,slowUntil=0,freezeUntil=0;
   let rng=mulberry32(3401),aiNext=0,ai={},lastX=0,lastSave=0,lastAlarm=-1,noticeUntil=0;
   let logEnabled=true,saves=true,lastFPS=0,frames=0,frameStart=0,quality=true,jank=0;
@@ -5829,7 +5861,7 @@ const UI=(()=>{
     console.log('[game] '+JSON.stringify(record));
   }
   function save(){
-    if(saves&&!storageOk()&&t>=noticeUntil){UI.toast('Сохранение недоступно в браузере');noticeUntil=t+6;}
+    if(!guest&&saves&&!storageOk()&&t>=noticeUntil){UI.toast('Сохранение недоступно в браузере');noticeUntil=t+6;}
   }
   function reduced(){
     view?.reduced(media.matches);fx?.reduced(media.matches);
@@ -5890,7 +5922,8 @@ const UI=(()=>{
   }
   function payout(preview=false){
     if(s.practice){
-      const last=s;
+      const last=s,h=last.hero;
+      trials=[{damage:last.practice.damage,seconds:last.t,arm:h.arm,board:h.board,slots:h.active.slice()},...trials.slice(0,1)];
       garage(tab);dialog('score',last);AudioDock.event('confirm');return;
     }
     const state=s,level=state.level.n,p=preview?loadProfile(JSON.parse(JSON.stringify(profile))):profile;
@@ -5906,7 +5939,7 @@ const UI=(()=>{
     if(push&&modal)history.push(modal);
     release();modal=name;log('screen',name);
     if(name==='training')UI.training(demo);
-    else if(name==='score')UI.score(arg);
+    else if(name==='score')UI.score(arg,trials[1]);
     else if(s?.practice&&(name==='pause'||name==='radar'))UI.score(s);
     else if(name==='kits')UI.kits(profile);
     else if(name==='tool'||name==='info')UI.tool(profile,arg,name==='info');
@@ -5940,7 +5973,7 @@ const UI=(()=>{
     return profile.unlockAll;
   }
   function reset(){
-    profile=fresh();s=null;AudioDock.setProfile(profile,log);selected=1;dev.open=dev.god=dev.bot=false;dev.speed=1;
+    profile=fresh();s=null;trials=[];AudioDock.setProfile(profile,log);selected=1;dev.open=dev.god=dev.bot=false;dev.speed=1;
     save();title();UI.toast('Прогресс сброшен');
   }
   function escape(){
@@ -6023,6 +6056,7 @@ const UI=(()=>{
     log('input','button',act);
     if(!ready||s&&s.result!=='go'&&key!=='close')return;
     switch(key){
+      case 'personal':if(guest)location.replace(location.pathname);break;
       case 'start':profile.raids?garage():raid(1);break;
       case 'title':title();break;
       case 'back':escape();break;
@@ -6073,6 +6107,12 @@ const UI=(()=>{
         break;
       case 'try':gallery(id);break;
       case 'retry':range();break;
+      case 'previous':{
+        const prev=trials[1];
+        if(!prev||modal!=='score')break;
+        demo={arm:prev.arm,board:prev.board,slots:prev.slots.slice()};
+        closeAll();dialog('training');AudioDock.event('switch');break;
+      }
       case 'leave':garage(tab);break;
       case 'tune':garage(tab);dialog('training');break;
       case 'pick':
@@ -6381,7 +6421,7 @@ const UI=(()=>{
     god(on=true){dev.god=on;if(s)s.invincible=on;scheduleDev();},
     manual(on=true){dev.manual=!!on;jumpClock();return dev.manual;},
     save(on=true){saves=!!on;},logs(on=true){logEnabled=on;},
-    use(data){profile=loadProfile(data);selected=profile.level;AudioDock.setProfile(profile,log);save();return state();},
+    use(data){profile=loadProfile(data);trials=[];selected=profile.level;AudioDock.setProfile(profile,log);save();return state();},
     tap(x,y){tapAt(x,y);},pulse(){if(s&&!modal)onAction('pulse');return s?.counters;},target(){return s?currentGoal(s):null;},
     pos(x,z,y=0){return view.project(x,z,y);},
     snapshot(){
@@ -6408,8 +6448,13 @@ const UI=(()=>{
       window.addEventListener('orientationchange',()=>setTimeout(resize,137));
       media.addEventListener?.('change',reduced);
       ready=true;resize();title();log('event','ready');
+      // Ссылка из того же окна может сменить только фрагмент, без загрузки страницы.
+      window.addEventListener('hashchange',()=>{
+        if(!guest&&screen!=='raid'&&location.hash==='#training')go('training');
+      });
       const hash=location.hash.slice(1).split('/');
-      if(hash[0]==='unlock'){unlock(true);map();}
+      if(guest){raid(5);UI.toast('Проба · Без сохранения',2100);}
+      else if(hash[0]==='unlock'){unlock(true);map();}
       else if(hash[0]==='raid'||hash[0]==='play'){const n=clamp(Number(hash[1])||1,1,LEVELS.length);if(access(profile,n))raid(n);else map(n);}
       else if(['garage','settings','map','help','weapons','boards','training','kits'].includes(hash[0]))go(hash[0]);
       animate();setInterval(()=>{if(performance.now()-lastPaint>34)loop();},40);
